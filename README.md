@@ -86,7 +86,7 @@ flutter run --dart-define=API_BASE_URL=https://api.example.com
 The current release defaults to the Railway backend:
 
 ```text
-https://loputh-backend-production-ad36b1a3.up.railway.app
+https://loputh-backend-production.up.railway.app
 ```
 
 Override both endpoints when building:
