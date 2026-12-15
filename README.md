@@ -68,7 +68,7 @@ not store plaintext message bodies.
 
 ## Flutter setup
 
-Requirements: Flutter 3.32.8 or newer on the stable channel.
+Requirements: Flutter 3.50.3 or newer on the stable channel.
 
 ```powershell
 cd flutter

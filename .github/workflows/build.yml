@@ -17,7 +17,7 @@ jobs:
           ref: ${{ github.ref }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.32.8"
+          flutter-version: "3.50.3"
           channel: stable
           cache: true
       - name: Create Android platform files
@@ -42,7 +42,7 @@ jobs:
           ref: ${{ github.ref }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.32.8"
+          flutter-version: "3.50.3"
           channel: stable
           cache: true
       - name: Create Windows platform files
@@ -70,7 +70,7 @@ jobs:
           ref: ${{ github.ref }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.32.8"
+          flutter-version: "3.50.3"
           channel: stable
           cache: true
       - name: Create macOS platform files
@@ -100,7 +100,7 @@ jobs:
           ref: ${{ github.ref }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.32.8"
+          flutter-version: "3.50.3"
           channel: stable
           cache: true
       - name: Install Linux build dependencies
@@ -133,7 +133,7 @@ jobs:
           ref: ${{ github.ref }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.32.8"
+          flutter-version: "3.50.3"
           channel: stable
           cache: true
       - name: Create iOS platform files
