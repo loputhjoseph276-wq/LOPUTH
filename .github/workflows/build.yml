@@ -159,7 +159,7 @@ jobs:
           path: Runner.ipa
 
   release:
-    needs: [android, windows, macos, linux, ios]
+    needs: [android, windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -167,5 +167,8 @@ jobs:
           path: artifacts
       - uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/**/*
+          files: |
+            artifacts/loputh-android/app-release.apk
+            artifacts/loputh-windows/loputh-windows.zip
+            artifacts/loputh-linux/loputh-linux.tar.gz
           generate_release_notes: true
