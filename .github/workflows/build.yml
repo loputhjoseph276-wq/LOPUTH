@@ -116,6 +116,8 @@ jobs:
       - name: Build Linux app
         working-directory: flutter
         run: flutter build linux --release
+        env:
+          CXXFLAGS: "-Wno-error=deprecated-literal-operator"
       - name: Package Linux bundle
         run: |
           tar -czf loputh-linux.tar.gz \
