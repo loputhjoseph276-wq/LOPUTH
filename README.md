@@ -27,14 +27,13 @@ npm start
 Set the following values in `backend/.env`:
 
 - `JWT_SECRET`: a long random secret.
-- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and
-  `TWILIO_VERIFY_SERVICE_SID`.
+- `YOOLA_API_KEY`.
 - `DATABASE_PATH`: defaults to `./data/loputh.sqlite`.
 - `CLIENT_ORIGIN`: the Flutter web origin, or `*` for development.
 
-Create a Twilio Verify service in the Twilio console, enable SMS, and copy its
-Verify Service SID. The backend sends OTPs through Twilio Verify and never stores
-verification codes.
+Create a Yoola SMS API key and set `YOOLA_API_KEY`. The backend sends
+verification requests through Yoola's verify-send endpoint and checks the code
+through verify-check.
 
 The server exposes:
 
