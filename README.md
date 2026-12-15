@@ -84,6 +84,20 @@ To use a backend other than `http://localhost:3000`:
 flutter run --dart-define=API_BASE_URL=https://api.example.com
 ```
 
+The current release defaults to the Railway backend:
+
+```text
+https://loputh-backend-production-ad36b1a3.up.railway.app
+```
+
+Override both endpoints when building:
+
+```powershell
+flutter build apk --release `
+  --dart-define=API_BASE_URL=https://api.example.com `
+  --dart-define=WS_BASE_URL=wss://api.example.com/ws
+```
+
 The app uses X25519 ephemeral key exchange and AES-256-GCM. The recipient's
 long-term X25519 public key is registered with the backend. Each message uses a
 new ephemeral X25519 key pair and random AES-GCM nonce. The private key remains

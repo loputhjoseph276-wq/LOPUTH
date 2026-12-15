@@ -14,11 +14,13 @@ import '../services/sync_service.dart';
 class AppState extends ChangeNotifier {
   static const apiUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://your-backend.example.com',
+    defaultValue:
+        'https://loputh-backend-production-ad36b1a3.up.railway.app',
   );
   static const wsUrl = String.fromEnvironment(
     'WS_BASE_URL',
-    defaultValue: 'wss://your-backend.example.com/ws',
+    defaultValue:
+        'wss://loputh-backend-production-ad36b1a3.up.railway.app/ws',
   );
 
   AppState({
