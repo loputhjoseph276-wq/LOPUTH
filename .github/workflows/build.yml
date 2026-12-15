@@ -1,0 +1,158 @@
+name: Build LOPUTH
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.32.8"
+          channel: stable
+          cache: true
+      - name: Create Android platform files
+        working-directory: flutter
+        run: flutter create --platforms=android .
+      - name: Install dependencies
+        working-directory: flutter
+        run: flutter pub get
+      - name: Build Android APK
+        working-directory: flutter
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loputh-android
+          path: flutter/build/app/outputs/flutter-apk/app-release.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.32.8"
+          channel: stable
+          cache: true
+      - name: Create Windows platform files
+        working-directory: flutter
+        run: flutter create --platforms=windows .
+      - name: Install dependencies
+        working-directory: flutter
+        run: flutter pub get
+      - name: Build Windows app
+        working-directory: flutter
+        run: flutter build windows --release
+      - name: Package Windows app
+        shell: pwsh
+        run: Compress-Archive -Path flutter/build/windows/x64/runner/Release/* -DestinationPath loputh-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loputh-windows
+          path: loputh-windows.zip
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.32.8"
+          channel: stable
+          cache: true
+      - name: Create macOS platform files
+        working-directory: flutter
+        run: flutter create --platforms=macos .
+      - name: Install dependencies
+        working-directory: flutter
+        run: flutter pub get
+      - name: Build macOS app
+        working-directory: flutter
+        run: flutter build macos --release
+      - name: Package macOS DMG
+        run: |
+          hdiutil create -volname LOPUTH \
+            -srcfolder flutter/build/macos/Build/Products/Release/loputh.app \
+            -ov -format UDZO loputh-macos.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loputh-macos
+          path: loputh-macos.dmg
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.32.8"
+          channel: stable
+          cache: true
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      - name: Create Linux platform files
+        working-directory: flutter
+        run: flutter create --platforms=linux .
+      - name: Install dependencies
+        working-directory: flutter
+        run: flutter pub get
+      - name: Build Linux app
+        working-directory: flutter
+        run: flutter build linux --release
+      - name: Package Linux bundle
+        run: |
+          tar -czf loputh-linux.tar.gz \
+            -C flutter/build/linux/x64/release/bundle .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loputh-linux
+          path: loputh-linux.tar.gz
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.32.8"
+          channel: stable
+          cache: true
+      - name: Create iOS platform files
+        working-directory: flutter
+        run: flutter create --platforms=ios .
+      - name: Install dependencies
+        working-directory: flutter
+        run: flutter pub get
+      - name: Build unsigned iOS app
+        working-directory: flutter
+        run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R flutter/build/ios/iphoneos/Runner.app Payload/
+          zip -qry Runner.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loputh-ios
+          path: Runner.ipa
+
+  release:
+    needs: [android, windows, macos, linux, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true
