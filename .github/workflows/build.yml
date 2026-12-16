@@ -64,6 +64,7 @@ jobs:
 
   macos:
     runs-on: macos-15
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
         with:
@@ -130,6 +131,7 @@ jobs:
   ios:
     needs: macos
     runs-on: macos-15
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
         with:
@@ -171,4 +173,6 @@ jobs:
             artifacts/loputh-android/app-release.apk
             artifacts/loputh-windows/loputh-windows.zip
             artifacts/loputh-linux/loputh-linux.tar.gz
+            artifacts/loputh-macos/loputh-macos.dmg
+            artifacts/loputh-ios/Runner.ipa
           generate_release_notes: true

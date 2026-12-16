@@ -9,15 +9,13 @@ class WebSocketService {
 
   Stream<Map<String, dynamic>> get messages => _controller.stream;
 
-  void connect(
-    String baseUrl,
-    String token, {
-    String? wsUrl,
-  }) {
+  void send(Map<String, dynamic> event) {
+    _channel?.sink.add(jsonEncode(event));
+  }
+
+  void connect(String baseUrl, String token, {String? wsUrl}) {
     if (wsUrl != null && wsUrl.isNotEmpty) {
-      final uri = Uri.parse(wsUrl).replace(
-        queryParameters: {'token': token},
-      );
+      final uri = Uri.parse(wsUrl).replace(queryParameters: {'token': token});
       _channel = WebSocketChannel.connect(uri);
       _subscribe();
       return;
@@ -37,13 +35,10 @@ class WebSocketService {
   }
 
   void _subscribe() {
-    _channel!.stream.listen(
-      (event) {
-        final decoded = jsonDecode(event as String) as Map<String, dynamic>;
-        _controller.add(decoded);
-      },
-      onError: _controller.addError,
-    );
+    _channel!.stream.listen((event) {
+      final decoded = jsonDecode(event as String) as Map<String, dynamic>;
+      _controller.add(decoded);
+    }, onError: _controller.addError);
   }
 
   Future<void> disconnect() async {
