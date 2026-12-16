@@ -84,10 +84,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
             const SizedBox(height: 8),
             Text(
               _safetyNumber ?? 'Generating...',
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 18,
-              ),
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 18),
             ),
             const SizedBox(height: 16),
             const Text(
