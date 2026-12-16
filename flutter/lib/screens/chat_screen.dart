@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:path_provider/path_provider.dart';
@@ -304,9 +304,7 @@ class _ChatScreenState extends State<ChatScreen> {
           controller: controller,
           maxLength: 1000,
           maxLines: 4,
-          decoration: const InputDecoration(
-            hintText: 'Describe the issue',
-          ),
+          decoration: const InputDecoration(hintText: 'Describe the issue'),
         ),
         actions: [
           TextButton(
@@ -330,9 +328,9 @@ class _ChatScreenState extends State<ChatScreen> {
         details: details,
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Report submitted')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Report submitted')));
       }
     } catch (error) {
       if (mounted) {
@@ -867,23 +865,13 @@ class _ChatScreenState extends State<ChatScreen> {
           if (!selected)
             PopupMenuButton<int>(
               tooltip: 'Disappearing messages',
-              onSelected: (seconds) => unawaited(
-                _setDisappearingTimer(seconds),
-              ),
+              onSelected: (seconds) =>
+                  unawaited(_setDisappearingTimer(seconds)),
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 0, child: Text('Timer off')),
-                PopupMenuItem(
-                  value: 86400,
-                  child: Text('24 hours'),
-                ),
-                PopupMenuItem(
-                  value: 604800,
-                  child: Text('7 days'),
-                ),
-                PopupMenuItem(
-                  value: 7776000,
-                  child: Text('90 days'),
-                ),
+                PopupMenuItem(value: 86400, child: Text('24 hours')),
+                PopupMenuItem(value: 604800, child: Text('7 days')),
+                PopupMenuItem(value: 7776000, child: Text('90 days')),
               ],
               icon: const Icon(Icons.timer_outlined),
             ),

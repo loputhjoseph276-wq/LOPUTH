@@ -38,6 +38,7 @@ dependencies:
   flutter_local_notifications: 23.2.0
   path_provider: 2.1.6
 
+  material_ui: ^1.14.0
 dev_dependencies:
   flutter_lints: ^5.0.0
   flutter_test:
