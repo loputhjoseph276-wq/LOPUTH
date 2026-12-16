@@ -11,6 +11,7 @@ import 'chat_screen.dart';
 import 'settings_screen.dart';
 import 'status_screen.dart';
 import 'qr_discovery_screen.dart';
+import 'channel_screen.dart';
 
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key});
@@ -23,8 +24,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
   bool _loading = true;
   List<Map<String, dynamic>> _contacts = [];
   List<Chat> _chats = [];
+  Set<String> _statusUserIds = {};
   String _query = '';
   StreamSubscription<String>? _notificationSubscription;
+  StreamSubscription<Map<String, dynamic>>? _incomingCallSubscription;
 
   @override
   void initState() {
@@ -36,6 +39,113 @@ class _ChatsScreenState extends State<ChatsScreen> {
         .listen((chatId) {
           unawaited(_openNotifiedChat(chatId));
         });
+    _incomingCallSubscription = context
+        .read<AppState>()
+        .incomingCallOffers
+        .listen((event) {
+          if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+            unawaited(_handleListIncomingCall(event));
+          }
+        });
+  }
+
+  Future<void> _handleListIncomingCall(Map<String, dynamic> event) async {
+    final callerId = event['fromUserId'] as String?;
+    if (callerId == null || !mounted) return;
+    var contact = _contacts.where((item) => item['id'] == callerId);
+    if (contact.isEmpty) {
+      try {
+        await context.read<AppState>().refreshContacts();
+        if (!mounted) return;
+        _contacts = context
+            .read<AppState>()
+            .contacts
+            .map((item) => item.toJson())
+            .toList();
+        contact = _contacts.where((item) => item['id'] == callerId);
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+        return;
+      }
+    }
+    if (contact.isEmpty) return;
+    final recipient = contact.first;
+    final publicKey =
+        (recipient['publicKey'] ?? recipient['public_key']) as String? ?? '';
+    final state = context.read<AppState>();
+    late final String chatId;
+    try {
+      chatId = await state.createChat(callerId);
+      if (!mounted) return;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+      return;
+    }
+    final video = event['kind'] == 'video';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(video ? 'Incoming video call' : 'Incoming voice call'),
+        content: Text('Call from ${recipient['phoneNumber'] ?? callerId}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Decline'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Answer'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true) {
+      if (accepted == false) {
+        try {
+          await state.endCall(callerId);
+          await state.logCall({
+            'chatId': chatId,
+            'kind': video ? 'video' : 'voice',
+            'status': 'missed',
+            'durationSeconds': 0,
+          });
+        } catch (error) {
+          if (mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(error.toString())));
+          }
+        }
+      }
+      return;
+    }
+    if (!mounted) return;
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatScreen(
+            chatId: chatId,
+            recipientId: callerId,
+            recipientPublicKey: publicKey,
+            initialCallEvent: event,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
   }
 
   Future<void> _openNotifiedChat(String chatId) async {
@@ -51,10 +161,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    _statusUserIds = {};
     try {
       final appState = context.read<AppState>();
       await appState.refreshContacts();
       await appState.refreshChats();
+      try {
+        final statuses = await appState.getStatuses();
+        _statusUserIds = statuses.map((status) => status.userId).toSet();
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+      }
       if (!mounted) return;
       setState(() {
         _contacts = appState.contacts
@@ -80,6 +201,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
         });
       }
     }
+  }
+
+  Widget _contactAvatar(String userId) {
+    final avatar = const CircleAvatar(child: Icon(Icons.person));
+    if (!_statusUserIds.contains(userId)) return avatar;
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: Theme.of(context).colorScheme.tertiary,
+          width: 2,
+        ),
+      ),
+      child: avatar,
+    );
   }
 
   Future<void> _openContact(Map<String, dynamic> contact) async {
@@ -136,6 +273,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   Future<void> _openExistingChat(Chat chat) async {
+    if (chat.type == 'channel') {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const ChannelScreen()),
+      );
+      return;
+    }
     if (chat.type == 'group') {
       Navigator.of(context).push(
         MaterialPageRoute(
@@ -314,6 +457,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   void dispose() {
     _notificationSubscription?.cancel();
+    _incomingCallSubscription?.cancel();
     super.dispose();
   }
 
@@ -328,6 +472,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
             tooltip: 'Create group',
             onPressed: _createGroup,
             icon: const Icon(Icons.group_add),
+          ),
+          IconButton(
+            tooltip: 'Channels',
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const ChannelScreen())),
+            icon: const Icon(Icons.campaign_outlined),
           ),
           IconButton(
             tooltip: 'QR contact discovery',
@@ -408,9 +559,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       })
                       .map(
                         (contact) => ListTile(
-                          leading: const CircleAvatar(
-                            child: Icon(Icons.person),
-                          ),
+                          leading: _contactAvatar(contact['id'] as String),
                           title: Text(
                             (contact['phoneNumber'] ?? contact['phone_number'])
                                 as String,
@@ -426,7 +575,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
-                  ..._chats
+                  ...appState.chats
                       .where((chat) {
                         final query = _query.toLowerCase();
                         return query.isEmpty ||

@@ -20,6 +20,7 @@ class ChatScreen extends StatefulWidget {
     required this.recipientId,
     required this.recipientPublicKey,
     this.isGroup = false,
+    this.initialCallEvent,
     super.key,
   });
 
@@ -27,6 +28,7 @@ class ChatScreen extends StatefulWidget {
   final String recipientId;
   final String recipientPublicKey;
   final bool isGroup;
+  final Map<String, dynamic>? initialCallEvent;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -69,11 +71,15 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       }
     });
-    _callSubscription = context.read<AppState>().incomingCallOffers.listen((
-      event,
-    ) {
-      unawaited(_handleIncomingCall(event));
-    });
+    if (widget.initialCallEvent != null) {
+      unawaited(_answerIncomingCall(widget.initialCallEvent!));
+    } else {
+      _callSubscription = context.read<AppState>().incomingCallOffers.listen((
+        event,
+      ) {
+        unawaited(_handleIncomingCall(event));
+      });
+    }
     _callEndedSubscription = context.read<AppState>().callEnded.listen((_) {
       if (!mounted || _activeCallKind == null) return;
       final startedAt = _callStartedAt;
@@ -137,7 +143,13 @@ class _ChatScreenState extends State<ChatScreen> {
       }
       return;
     }
+    await _answerIncomingCall(event);
+  }
+
+  Future<void> _answerIncomingCall(Map<String, dynamic> event) async {
     if (!mounted) return;
+    final state = context.read<AppState>();
+    final video = event['kind'] == 'video';
     try {
       await state.answerCall(event);
       if (mounted) {
@@ -236,6 +248,90 @@ class _ChatScreenState extends State<ChatScreen> {
                   : 'Disappearing messages timer updated',
             ),
           ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _blockRecipient() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Block this contact?'),
+        content: const Text(
+          'They will no longer be able to contact you through this chat.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Block'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final state = context.read<AppState>();
+      await state.block(widget.recipientId);
+      await state.refreshChats();
+      if (mounted) Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _reportRecipient() async {
+    final controller = TextEditingController();
+    final details = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Report contact'),
+        content: TextField(
+          controller: controller,
+          maxLength: 1000,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            hintText: 'Describe the issue',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Submit report'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (details == null || details.isEmpty || !mounted) return;
+    try {
+      await context.read<AppState>().report(
+        userId: widget.recipientId,
+        chatId: widget.chatId,
+        reason: 'user_report',
+        details: details,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Report submitted')),
         );
       }
     } catch (error) {
@@ -790,6 +886,22 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ],
               icon: const Icon(Icons.timer_outlined),
+            ),
+          if (!selected && !widget.isGroup && _activeCallKind == null)
+            PopupMenuButton<String>(
+              tooltip: 'Contact actions',
+              onSelected: (action) {
+                if (action == 'block') {
+                  unawaited(_blockRecipient());
+                } else {
+                  unawaited(_reportRecipient());
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'block', child: Text('Block contact')),
+                PopupMenuItem(value: 'report', child: Text('Report contact')),
+              ],
+              icon: const Icon(Icons.more_vert),
             ),
         ],
       ),

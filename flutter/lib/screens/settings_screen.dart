@@ -68,6 +68,11 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           ListTile(
+            leading: const Icon(Icons.block),
+            title: const Text('Blocked contacts'),
+            onTap: () => unawaited(_showBlockedUsers(context, state)),
+          ),
+          ListTile(
             leading: const Icon(Icons.download_outlined),
             title: const Text('Export local data'),
             onTap: () => _showExport(context, state),
@@ -133,6 +138,73 @@ class SettingsScreen extends StatelessWidget {
   ) async {
     try {
       await state.updatePrivacy(setting);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _showBlockedUsers(BuildContext context, AppState state) async {
+    try {
+      final blocked = (await state.getBlockedUsers())
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Blocked contacts'),
+            content: SizedBox(
+              width: 420,
+              child: blocked.isEmpty
+                  ? const Text('No blocked contacts')
+                  : ListView(
+                      shrinkWrap: true,
+                      children: blocked.map((user) {
+                        final userId = user['userId'] as String;
+                        return ListTile(
+                          title: Text(
+                            (user['displayName'] as String?) ??
+                                (user['phoneNumber'] as String?) ??
+                                userId,
+                          ),
+                          trailing: TextButton(
+                            onPressed: () async {
+                              try {
+                                await state.unblock(userId);
+                                await state.refreshChats();
+                                setDialogState(
+                                  () => blocked.removeWhere(
+                                    (item) => item['userId'] == userId,
+                                  ),
+                                );
+                              } catch (error) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(error.toString())),
+                                  );
+                                }
+                              }
+                            },
+                            child: const Text('Unblock'),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        ),
+      );
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(
