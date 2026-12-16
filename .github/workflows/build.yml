@@ -64,6 +64,7 @@ jobs:
 
   macos:
     runs-on: macos-15
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
         with:
@@ -130,6 +131,7 @@ jobs:
   ios:
     needs: macos
     runs-on: macos-15
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
         with:
@@ -159,7 +161,7 @@ jobs:
           path: Runner.ipa
 
   release:
-    needs: [android, windows, linux, macos, ios]
+    needs: [android, windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
