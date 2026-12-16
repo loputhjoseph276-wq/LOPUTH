@@ -32,6 +32,8 @@ app.use((error, _req, res, _next) => {
 const server = http.createServer(app);
 const websocket = setupWebSocket(server);
 app.locals.broadcastMessage = websocket.broadcastMessage;
+app.locals.broadcastChatEvent = websocket.broadcastChatEvent;
+app.locals.webSocketServer = websocket.wss;
 
 const port = Number(process.env.PORT || 3000);
 if (require.main === module) {
@@ -40,4 +42,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { app, server };
+module.exports = { app, server, websocket };
