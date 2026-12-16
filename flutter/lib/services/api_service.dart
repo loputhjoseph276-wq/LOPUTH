@@ -217,6 +217,7 @@ class ApiService {
     required String nonce,
     required String mac,
     required String ephemeralPublicKey,
+    required int membershipVersion,
   }) => _post('/api/groups/$chatId/sender-keys', {
     'recipientId': recipientId,
     'keyId': keyId,
@@ -224,7 +225,13 @@ class ApiService {
     'nonce': nonce,
     'mac': mac,
     'ephemeralPublicKey': ephemeralPublicKey,
+    'membershipVersion': membershipVersion,
   }, auth: true);
+
+  Future<int> getGroupMembershipVersion(String chatId) async {
+    final response = await _get('/api/groups/$chatId/sender-keys/state');
+    return response['membershipVersion'] as int;
+  }
 
   Future<List<dynamic>> getSenderKeys(String chatId) async {
     final response = await _get('/api/groups/$chatId/sender-keys');
@@ -280,6 +287,11 @@ class ApiService {
 
   Future<void> block(String userId) =>
       _post('/api/blocks/$userId', {}, auth: true);
+
+  Future<List<dynamic>> getBlockedUsers() async {
+    final response = await _get('/api/blocks');
+    return response['blocks'] as List<dynamic>;
+  }
 
   Future<void> unblock(String userId) async {
     final response = await http.delete(

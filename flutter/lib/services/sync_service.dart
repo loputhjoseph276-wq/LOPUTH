@@ -64,7 +64,7 @@ class SyncService {
       final online = results.any((result) => result != ConnectivityResult.none);
       if (online && !isOnline) {
         isOnline = true;
-        unawaited(_connect().then((_) => syncPending()));
+        unawaited(_reconnect());
       } else if (!online) {
         isOnline = false;
       }
@@ -76,6 +76,17 @@ class SyncService {
     isOnline = results.any((result) => result != ConnectivityResult.none);
     if (isOnline) {
       _webSocket.connect(_auth.api.baseUrl, _auth.token!, wsUrl: _wsUrl);
+    }
+  }
+
+  Future<void> _reconnect() async {
+    try {
+      await _connect();
+    } catch (error) {
+      _eventController.add({
+        'type': 'sync_error',
+        'message': error.toString(),
+      });
     }
   }
 

@@ -17,7 +17,12 @@ function assert(condition, message) {
 }
 
 async function main() {
-  const users = ['smoke-user-1', 'smoke-user-2', 'smoke-outsider'];
+  const users = [
+    'smoke-user-1',
+    'smoke-user-2',
+    'smoke-outsider',
+    'smoke-nonmember',
+  ];
   const tokens = Object.fromEntries(users.map((id) => [
     id,
     jwt.sign({ sub: id }, process.env.JWT_SECRET),
@@ -60,7 +65,7 @@ async function main() {
 
     let response = await request('smoke-user-1', '/api/contacts');
     assert(response.status === 200, 'contacts failed');
-    assert((await json(response)).contacts.length === 2, 'contact list incorrect');
+    assert((await json(response)).contacts.length === 3, 'contact list incorrect');
 
     response = await request('smoke-user-1', '/api/chats', 'POST', {
       participantIds: ['smoke-user-2'],
@@ -135,6 +140,7 @@ async function main() {
         nonce: 'nonce',
         mac: 'mac',
         ephemeralPublicKey: 'ephemeral-key',
+        membershipVersion: 0,
       },
     );
     assert(response.status === 201, 'sender-key envelope post failed');
@@ -157,8 +163,76 @@ async function main() {
       'server response exposed group plaintext',
     );
     assert(
-      (await request('smoke-outsider', `/api/chats/${groupId}/messages`)).status === 404,
+      (await request('smoke-nonmember', `/api/chats/${groupId}/messages`)).status === 404,
       'non-member read group messages',
+    );
+    assert(
+      (await request('smoke-user-1', `/api/groups/${groupId}/members`, 'POST', {
+        userId: 'smoke-outsider',
+      })).status === 200,
+      'group member addition failed',
+    );
+    const membershipState = await json(
+      await request('smoke-user-1', `/api/groups/${groupId}/sender-keys/state`),
+    );
+    assert(membershipState.membershipVersion === 1, 'membership version did not advance');
+    assert(
+      (await request('smoke-user-1', '/api/messages', 'POST', {
+        id: 'smoke-stale-group-message',
+        chatId: groupId,
+        ciphertext: 'old-key-ciphertext',
+        nonce: 'nonce',
+        mac: 'mac',
+        clientTimestamp: new Date().toISOString(),
+        metadata: { groupKeyId: 'sender-key-smoke' },
+      })).status === 409,
+      'stale sender key was accepted after membership changed',
+    );
+    for (const recipientId of ['smoke-user-2', 'smoke-outsider']) {
+      response = await request('smoke-user-1', `/api/groups/${groupId}/sender-keys`, 'POST', {
+        recipientId,
+        keyId: 'sender-key-smoke-v2',
+        ciphertext: 'encrypted-key-envelope-v2',
+        nonce: 'nonce',
+        mac: 'mac',
+        ephemeralPublicKey: 'ephemeral-key',
+        membershipVersion: 1,
+      });
+      assert(response.status === 201, 'rotated sender-key envelope post failed');
+    }
+    response = await request('smoke-user-1', '/api/messages', 'POST', {
+      id: 'smoke-group-message-v2',
+      chatId: groupId,
+      ciphertext: 'rotated-aes-gcm-ciphertext',
+      nonce: 'nonce',
+      mac: 'mac',
+      clientTimestamp: new Date().toISOString(),
+      metadata: { groupKeyId: 'sender-key-smoke-v2' },
+    });
+    assert(response.status === 201, 'group message after key rotation failed');
+    assert(
+      (await request(
+        'smoke-user-1',
+        `/api/groups/${groupId}/members/smoke-outsider`,
+        'DELETE',
+      )).status === 200,
+      'group member removal failed',
+    );
+    const removalState = await json(
+      await request('smoke-user-1', `/api/groups/${groupId}/sender-keys/state`),
+    );
+    assert(removalState.membershipVersion === 2, 'removal did not advance membership version');
+    assert(
+      (await request('smoke-user-1', '/api/messages', 'POST', {
+        id: 'smoke-stale-after-removal',
+        chatId: groupId,
+        ciphertext: 'pre-removal-key-ciphertext',
+        nonce: 'nonce',
+        mac: 'mac',
+        clientTimestamp: new Date().toISOString(),
+        metadata: { groupKeyId: 'sender-key-smoke-v2' },
+      })).status === 409,
+      'sender key remained valid after a member was removed',
     );
 
     response = await request('smoke-user-1', '/api/channels', 'POST', {
@@ -171,6 +245,14 @@ async function main() {
       (await request('smoke-user-2', `/api/channels/${channelId}/subscribe`, 'POST', {})).status === 200,
       'channel subscription failed',
     );
+    const discoveredChannels = (await json(
+      await request('smoke-user-2', '/api/channels/discover'),
+    )).channels;
+    assert(
+      discoveredChannels.find((channel) => channel.id === channelId).member_role ===
+        'subscriber',
+      'channel discovery did not return the subscription role',
+    );
     assert(
       (await request('smoke-user-2', '/api/messages', 'POST', {
         id: 'smoke-subscriber-post',
@@ -182,6 +264,11 @@ async function main() {
         metadata: { ephemeralPublicKey: 'key' },
       })).status === 403,
       'channel subscriber was able to post',
+    );
+    assert(
+      (await request('smoke-user-2', `/api/channels/${channelId}/unsubscribe`, 'POST', {}))
+        .status === 200,
+      'channel unsubscribe failed',
     );
 
     response = await request('smoke-user-1', '/api/statuses', 'POST', {
@@ -215,11 +302,22 @@ async function main() {
       (await request('smoke-user-1', `/api/chats/${directChatId}/messages`)).status === 404,
       'blocked direct-chat access was not hidden',
     );
+    const blockedUsers = (await json(
+      await request('smoke-user-1', '/api/blocks'),
+    )).blocks;
+    assert(
+      blockedUsers.some((user) => user.userId === 'smoke-user-2'),
+      'blocked user was not listed',
+    );
     assert(
       (await request('smoke-user-1', '/api/chats', 'POST', {
         participantIds: ['smoke-user-2'],
       })).status === 403,
       'blocked users created a new direct chat',
+    );
+    assert(
+      (await request('smoke-user-1', '/api/blocks/smoke-user-2', 'DELETE')).status === 200,
+      'unblock request failed',
     );
 
     response = await request('smoke-user-1', '/api/bots', 'POST', {
@@ -258,7 +356,7 @@ async function main() {
       'inline button event failed',
     );
 
-    console.log('Backend smoke passed: health/JWT, contacts, chats/messages, member denial, reactions, group sender-key ciphertext, channel permissions, status views/expiry, blocking, and bot /start /echo/button events.');
+    console.log('Backend smoke passed: health/JWT, contacts, chats/messages, member denial, reactions, group ciphertext and sender-key membership rotation, channel subscribe/unsubscribe and read-only enforcement, status views/expiry, block/unblock, and bot /start /echo/button events.');
   } finally {
     await websocket.close();
     server.closeAllConnections();

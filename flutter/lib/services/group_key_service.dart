@@ -28,6 +28,7 @@ class GroupKeyService {
       );
     }
 
+    final membershipVersion = await _api.getGroupMembershipVersion(chatId);
     final keyId = const Uuid().v4();
     final keyBytes = await SecretKeyData.random(length: 32).extractBytes();
     final encodedKey = base64Encode(keyBytes);
@@ -53,6 +54,7 @@ class GroupKeyService {
         nonce: envelope.nonce,
         mac: envelope.mac,
         ephemeralPublicKey: envelope.ephemeralPublicKey,
+        membershipVersion: membershipVersion,
       );
     }
 
@@ -61,6 +63,12 @@ class GroupKeyService {
       senderId: senderId,
       keyId: keyId,
       key: encodedKey,
+      membershipVersion: membershipVersion,
+    );
+    await _storage.saveGroupSenderMembers(
+      chatId: chatId,
+      senderId: senderId,
+      memberIds: memberPublicKeys.keys.toList(),
     );
     return keyId;
   }

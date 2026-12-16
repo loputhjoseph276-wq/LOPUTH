@@ -324,16 +324,56 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String> ensureGroupSenderKey(String chatId) async {
+  Future<String> ensureGroupSenderKey(
+    String chatId, {
+    bool refreshRemote = true,
+  }) async {
     final senderId = _auth.userId!;
-    if (online) await _groupKeys.receivePending(chatId);
+    if (online) {
+      if (refreshRemote) await refreshChats();
+      await _groupKeys.receivePending(chatId);
+    }
     final keyId = _groupKeys.currentKeyId(chatId: chatId, senderId: senderId);
-    if (keyId != null) return keyId;
+    final chatMatches = chats.where((chat) => chat.id == chatId);
+    final chat = chatMatches.isEmpty ? null : chatMatches.first;
+    if (chat == null || chat.type != 'group') {
+      throw StateError('Group is not available in the local chat list.');
+    }
+    final currentMembers = {...chat.memberIds, senderId}.toList()..sort();
+    final previousMembers = _storage.groupSenderMembers(
+      chatId: chatId,
+      senderId: senderId,
+    );
+    final remoteMembershipVersion = online
+        ? await _auth.api.getGroupMembershipVersion(chatId)
+        : null;
+    final localMembershipVersion = keyId == null
+        ? null
+        : _storage.groupSenderKeyMembershipVersion(
+            chatId: chatId,
+            senderId: senderId,
+            keyId: keyId,
+          );
+    final membershipVersionMatches = online
+        ? localMembershipVersion == remoteMembershipVersion
+        : localMembershipVersion != null;
+    final membersMatch =
+        previousMembers != null &&
+        previousMembers.length == currentMembers.length &&
+        previousMembers.asMap().entries.every(
+          (entry) => entry.value == currentMembers[entry.key],
+        );
+    if (keyId != null &&
+        membersMatch &&
+        membershipVersionMatches) {
+      return keyId;
+    }
     if (!online) {
       throw StateError(
-        'Connect to the internet to initialize group sender keys.',
+        'Connect to the internet to initialize or rotate group sender keys.',
       );
     }
+    await refreshContacts();
     return rotateGroupSenderKey(chatId);
   }
 
@@ -413,6 +453,8 @@ class AppState extends ChangeNotifier {
   Future<void> block(String userId) => _auth.api.block(userId);
 
   Future<void> unblock(String userId) => _auth.api.unblock(userId);
+
+  Future<List<dynamic>> getBlockedUsers() => _auth.api.getBlockedUsers();
 
   Future<void> report({
     String? userId,
@@ -660,6 +702,9 @@ class AppState extends ChangeNotifier {
       lastError = error.toString();
     }
     try {
+      for (final chat in chats.where((chat) => chat.type == 'group')) {
+        await ensureGroupSenderKey(chat.id, refreshRemote: false);
+      }
       await flushOutbox();
     } catch (error) {
       lastError = error.toString();
@@ -713,6 +758,11 @@ class AppState extends ChangeNotifier {
   void _handleEvent(Map<String, dynamic> event) {
     final eventType = event['type'];
     final chatId = event['chatId'];
+    if (eventType == 'sync_error' && event['message'] is String) {
+      lastError = event['message'] as String;
+      notifyListeners();
+      return;
+    }
     if (eventType == 'sender_key' &&
         chatId is String &&
         chats.any((chat) => chat.id == chatId)) {

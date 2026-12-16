@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS sender_keys (
   nonce TEXT NOT NULL,
   mac TEXT NOT NULL,
   key_id TEXT NOT NULL,
+  membership_version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   PRIMARY KEY (chat_id, sender_id, recipient_id, key_id),
   FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE,

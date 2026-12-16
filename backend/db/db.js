@@ -40,6 +40,7 @@ for (const [name, type] of Object.entries(userAdditions)) {
 const chatColumns = db.prepare('PRAGMA table_info(chats)').all();
 const chatAdditions = {
   type: "TEXT NOT NULL DEFAULT 'direct'",
+  membership_version: 'INTEGER NOT NULL DEFAULT 0',
   title: 'TEXT',
   avatar_media_id: 'TEXT',
   invite_code: 'TEXT',
@@ -54,6 +55,13 @@ for (const [name, type] of Object.entries(chatAdditions)) {
   if (!chatColumns.some((column) => column.name === name)) {
     db.exec(`ALTER TABLE chats ADD COLUMN ${name} ${type}`);
   }
+}
+
+const senderKeyColumns = db.prepare('PRAGMA table_info(sender_keys)').all();
+if (!senderKeyColumns.some((column) => column.name === 'membership_version')) {
+  db.exec(
+    'ALTER TABLE sender_keys ADD COLUMN membership_version INTEGER NOT NULL DEFAULT 0',
+  );
 }
 
 const memberColumns = db.prepare('PRAGMA table_info(chat_members)').all();

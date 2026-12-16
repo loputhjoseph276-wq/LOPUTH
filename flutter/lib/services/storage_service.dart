@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../models/chat.dart';
@@ -50,9 +52,36 @@ class StorageService {
     required String senderId,
     required String keyId,
     required String key,
+    required int membershipVersion,
   }) async {
     await _settings.put(_groupKeyStorageKey(chatId, senderId, keyId), key);
     await _settings.put(_groupCurrentKeyStorageKey(chatId, senderId), keyId);
+    await _settings.put(
+      _groupKeyVersionStorageKey(chatId, senderId, keyId),
+      membershipVersion,
+    );
+  }
+
+  Future<void> saveGroupSenderMembers({
+    required String chatId,
+    required String senderId,
+    required List<String> memberIds,
+  }) => _settings.put(
+    _groupMembersStorageKey(chatId, senderId),
+    jsonEncode(memberIds.toSet().toList()..sort()),
+  );
+
+  List<String>? groupSenderMembers({
+    required String chatId,
+    required String senderId,
+  }) {
+    final value = _settings.get(_groupMembersStorageKey(chatId, senderId));
+    if (value is! String) return null;
+    final decoded = jsonDecode(value);
+    if (decoded is! List || decoded.any((member) => member is! String)) {
+      return null;
+    }
+    return decoded.cast<String>()..sort();
   }
 
   Future<void> saveGroupSenderKeyEnvelope({
@@ -68,6 +97,14 @@ class StorageService {
     required String keyId,
   }) => _settings.get(_groupKeyStorageKey(chatId, senderId, keyId)) as String?;
 
+  int? groupSenderKeyMembershipVersion({
+    required String chatId,
+    required String senderId,
+    required String keyId,
+  }) => _settings.get(
+    _groupKeyVersionStorageKey(chatId, senderId, keyId),
+  ) as int?;
+
   String? currentGroupSenderKeyId({
     required String chatId,
     required String senderId,
@@ -78,6 +115,15 @@ class StorageService {
 
   String _groupCurrentKeyStorageKey(String chatId, String senderId) =>
       'group_sender_current:$chatId:$senderId';
+
+  String _groupKeyVersionStorageKey(
+    String chatId,
+    String senderId,
+    String keyId,
+  ) => 'group_sender_version:$chatId:$senderId:$keyId';
+
+  String _groupMembersStorageKey(String chatId, String senderId) =>
+      'group_sender_members:$chatId:$senderId';
 
   Future<void> saveMessage(Message message) =>
       _messages.put('${message.chatId}:${message.id}', message.toJson());

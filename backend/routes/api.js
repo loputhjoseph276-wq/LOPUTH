@@ -400,7 +400,10 @@ router.post('/messages', (req, res, next) => {
   }
   const member = requireMessageAccess(req, res, chatId, true);
   if (!member) return;
-  const chatType = db.prepare('SELECT type FROM chats WHERE id=?').get(chatId)?.type;
+  const chat = db.prepare(
+    'SELECT type,membership_version FROM chats WHERE id=?',
+  ).get(chatId);
+  const chatType = chat?.type;
   const groupKeyId = metadata?.groupKeyId;
   if (chatType === 'group') {
     if (typeof groupKeyId !== 'string' || groupKeyId.length > 128) {
@@ -411,8 +414,15 @@ router.post('/messages', (req, res, next) => {
        LEFT JOIN sender_keys sk
          ON sk.chat_id=cm.chat_id AND sk.sender_id=?
         AND sk.recipient_id=cm.user_id AND sk.key_id=?
+        AND sk.membership_version=?
        WHERE cm.chat_id=? AND cm.user_id<>? AND sk.recipient_id IS NULL`,
-    ).all(req.user.sub, groupKeyId, chatId, req.user.sub);
+    ).all(
+      req.user.sub,
+      groupKeyId,
+      chat.membership_version,
+      chatId,
+      req.user.sub,
+    );
     if (missingEnvelopes.length) {
       return res.status(409).json({
         error: 'Sender key must be distributed to every current group member',
@@ -817,14 +827,19 @@ router.post('/groups/:id/members', (req, res) => {
   if (blockedMember) {
     return res.status(403).json({ error: 'Blocked users cannot share a group' });
   }
-  db.prepare(
+  const inserted = db.prepare(
     `INSERT INTO chat_members (chat_id,user_id,role)
      VALUES (?,?,'member') ON CONFLICT DO NOTHING`,
   ).run(req.params.id, req.body.userId);
-  broadcast(req, 'group_member_added', {
-    chatId: req.params.id,
-    userId: req.body.userId,
-  });
+  if (inserted.changes > 0) {
+    db.prepare(
+      'UPDATE chats SET membership_version=membership_version+1 WHERE id=?',
+    ).run(req.params.id);
+    broadcast(req, 'group_member_added', {
+      chatId: req.params.id,
+      userId: req.body.userId,
+    });
+  }
   return res.json({ success: true });
 });
 
@@ -880,6 +895,9 @@ router.delete('/groups/:id/members/:userId', (req, res) => {
     return res.status(403).json({ error: 'Admins cannot remove another admin' });
   }
   const removeMember = db.transaction(() => {
+    db.prepare(
+      'UPDATE chats SET membership_version=membership_version+1 WHERE id=?',
+    ).run(req.params.id);
     db.prepare('DELETE FROM chat_members WHERE chat_id=? AND user_id=?')
       .run(req.params.id, req.params.userId);
     db.prepare(
@@ -923,6 +941,9 @@ router.post('/groups/:id/leave', (req, res) => {
     db.prepare('DELETE FROM chat_members WHERE chat_id=? AND user_id=?')
       .run(req.params.id, req.user.sub);
     db.prepare(
+      'UPDATE chats SET membership_version=membership_version+1 WHERE id=?',
+    ).run(req.params.id);
+    db.prepare(
       'DELETE FROM sender_keys WHERE chat_id=? AND (sender_id=? OR recipient_id=?)',
     ).run(req.params.id, req.user.sub, req.user.sub);
   });
@@ -937,7 +958,7 @@ router.post('/groups/:id/leave', (req, res) => {
 router.post('/groups/:id/sender-keys', (req, res) => {
   const member = requireMember(req, res, req.params.id);
   if (!member) return;
-  const chat = db.prepare('SELECT type FROM chats WHERE id=?')
+  const chat = db.prepare('SELECT type,membership_version FROM chats WHERE id=?')
     .get(req.params.id);
   if (chat?.type !== 'group') {
     return res.status(404).json({ error: 'Group not found' });
@@ -947,7 +968,21 @@ router.post('/groups/:id/sender-keys', (req, res) => {
     `SELECT 1 FROM chat_members WHERE chat_id=? AND user_id=?`,
   ).get(req.params.id, recipientId);
   if (!recipient) return res.status(404).json({ error: 'Recipient not in group' });
-  const { keyId, ciphertext, nonce, mac, ephemeralPublicKey } = req.body;
+  const {
+    keyId,
+    ciphertext,
+    nonce,
+    mac,
+    ephemeralPublicKey,
+    membershipVersion,
+  } = req.body;
+  if (!Number.isInteger(membershipVersion) ||
+      membershipVersion !== chat.membership_version) {
+    return res.status(409).json({
+      error: 'Group membership changed; rotate the sender key',
+      membershipVersion: chat.membership_version,
+    });
+  }
   if (![keyId, ciphertext, nonce, mac, ephemeralPublicKey].every(
     (value) => typeof value === 'string' && value.length > 0,
   ) || keyId.length > 128 || ciphertext.length > 8192 ||
@@ -957,11 +992,13 @@ router.post('/groups/:id/sender-keys', (req, res) => {
   }
   db.prepare(
     `INSERT INTO sender_keys
-       (chat_id,sender_id,recipient_id,encrypted_sender_key,nonce,mac,key_id)
-     VALUES (?,?,?,?,?,?,?)
+       (chat_id,sender_id,recipient_id,encrypted_sender_key,nonce,mac,key_id,
+        membership_version)
+     VALUES (?,?,?,?,?,?,?,?)
      ON CONFLICT(chat_id,sender_id,recipient_id,key_id) DO UPDATE SET
        encrypted_sender_key=excluded.encrypted_sender_key,
-       nonce=excluded.nonce,mac=excluded.mac`,
+       nonce=excluded.nonce,mac=excluded.mac,
+       membership_version=excluded.membership_version`,
   ).run(
     req.params.id,
     req.user.sub,
@@ -970,6 +1007,7 @@ router.post('/groups/:id/sender-keys', (req, res) => {
     nonce,
     mac,
     keyId,
+    membershipVersion,
   );
   broadcast(req, 'sender_key', {
     chatId: req.params.id,
@@ -997,6 +1035,18 @@ router.get('/groups/:id/sender-keys', (req, res) => {
     encrypted_sender_key: undefined,
   }));
   return res.json({ keys });
+});
+
+router.get('/groups/:id/sender-keys/state', (req, res) => {
+  const member = requireMember(req, res, req.params.id);
+  if (!member) return;
+  const group = db.prepare(
+    'SELECT type,membership_version FROM chats WHERE id=?',
+  ).get(req.params.id);
+  if (group?.type !== 'group') {
+    return res.status(404).json({ error: 'Group not found' });
+  }
+  return res.json({ membershipVersion: group.membership_version });
 });
 
 router.post('/channels', (req, res) => {
@@ -1056,10 +1106,13 @@ router.post('/channels/:id/unsubscribe', (req, res) => {
 router.get('/channels/discover', (req, res) => {
   const code = String(req.query.code || '');
   const channels = db.prepare(
-    `SELECT id,title,avatar_media_id,invite_code FROM chats
-     WHERE type='channel' AND (?='' OR invite_code=?)
+    `SELECT c.id,c.title,c.avatar_media_id,c.invite_code,
+            (SELECT role FROM chat_members
+             WHERE chat_id=c.id AND user_id=?) AS member_role
+     FROM chats c
+     WHERE c.type='channel' AND (?='' OR c.invite_code=?)
      LIMIT 50`,
-  ).all(code, code);
+  ).all(req.user.sub, code, code);
   return res.json({ channels });
 });
 
@@ -1171,6 +1224,15 @@ router.get('/statuses/:id/viewers', (req, res) => {
   ).all(req.params.id);
   return res.json({ viewers });
 });
+router.get('/blocks', (req, res) => {
+  const blocks = db.prepare(
+    `SELECT u.id AS userId,u.display_name AS displayName,u.phone_number AS phoneNumber
+     FROM blocks b JOIN users u ON u.id=b.blocked_id
+     WHERE b.blocker_id=? ORDER BY b.created_at DESC`,
+  ).all(req.user.sub);
+  return res.json({ blocks });
+});
+
 router.post('/blocks/:userId', (req, res) => {
   if (req.params.userId === req.user.sub ||
       !db.prepare('SELECT 1 FROM users WHERE id=?').get(req.params.userId)) {
